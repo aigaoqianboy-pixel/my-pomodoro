@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>自定义番茄钟</title>
+    <style>
+        :root { --bg-color: #ba4949; }
+        body { font-family: -apple-system, sans-serif; background-color: var(--bg-color); transition: 0.5s; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; color: white; }
+        .container { background: rgba(255, 255, 255, 0.15); padding: 30px; border-radius: 20px; text-align: center; width: 380px; backdrop-filter: blur(15px); box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+        
+        /* 自定义输入区 */
+        .custom-settings { display: flex; justify-content: center; gap: 10px; margin-bottom: 20px; font-size: 14px; }
+        .input-group { display: flex; flex-direction: column; align-items: center; }
+        input { width: 50px; background: rgba(255,255,255,0.2); border: 1px solid white; border-radius: 4px; color: white; text-align: center; padding: 5px; margin-top: 5px; font-size: 16px; outline: none; }
+        
+        .timer-display { font-size: 85px; font-weight: bold; margin: 15px 0; font-variant-numeric: tabular-nums; cursor: pointer; }
+        .main-btn { background: white; color: var(--bg-color); border: none; font-size: 22px; font-weight: bold; padding: 12px 60px; border-radius: 10px; cursor: pointer; transition: 0.2s; margin-top: 10px; }
+        .main-btn:active { transform: scale(0.95); }
+        
+        .noise-area { margin-top: 25px; font-size: 14px; border-top: 1px solid rgba(255,255,255,0.2); padding-top: 15px; }
+        select { background: rgba(255,255,255,0.2); color: white; border: 1px solid white; border-radius: 4px; padding: 3px; }
+        .log { margin-top: 20px; font-size: 12px; height: 80px; overflow-y: auto; background: rgba(0,0,0,0.1); padding: 10px; border-radius: 8px; text-align: left; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="custom-settings">
+        <div class="input-group">
+            <label>专注(分)</label>
+            <input type="number" id="focus-input" value="25" min="1" onchange="applySettings()">
+        </div>
+        <div class="input-group">
+            <label>短休(分)</label>
+            <input type="number" id="short-input" value="5" min="1" onchange="applySettings()">
+        </div>
+        <div class="input-group">
+            <label>长休(分)</label>
+            <input type="number" id="long-input" value="15" min="1" onchange="applySettings()">
+        </div>
+    </div>
+
+    <div class="mode-switch" style="margin-bottom: 15px;">
+        <button id="btn-focus" style="background:rgba(0,0,0,0.2); color:white; border:none; padding:5px 15px; border-radius:5px; cursor:pointer;" onclick="setMode('focus')">专注模式</button>
+        <button id="btn-break" style="background:none; color:white; border:none; padding:5px 15px; cursor:pointer;" onclick="setMode('break')">休息模式</button>
+    </div>
+    
+    <div class="timer-display" id="timer">25:00</div>
+    <button class="main-btn" id="start-btn" onclick="handleStart()">开始</button>
+
+    <div class="noise-area">
+        背景音: 
+        <select id="noise-select" onchange="updateNoise()">
+            <option value="">静音</option>
+            <option value="https://actions.google.com/sounds/v1/water/rain_on_roof.ogg">雨声 (需联网)</option>
+            <option value="https://actions.google.com/sounds/v1/ambiences/morning_birds.ogg">鸟鸣 (需联网)</option>
+        </select>
+    </div>
+
+    <div class="log" id="history">记录历史...</div>
+</div>
+
+<audio id="bg-audio" loop></audio>
+
+<script>
+    let timeLeft = 25 * 60;
+    let timerId = null;
+    let isRunning = false;
+    let currentMode = 'focus'; // focus or break
+    let audioCtx = null;
+
+    function applySettings() {
+        if (!isRunning) {
+            setMode(currentMode);
+        }
+    }
+
+    function setMode(mode) {
+        currentMode = mode;
+        clearInterval(timerId);
+        isRunning = false;
+        document.getElementById('start-btn').textContent = "开始";
+        
+        const focusMins = document.getElementById('focus-input').value;
+        const breakMins = document.getElementById('short-input').value;
+        
+        if (mode === 'focus') {
+            timeLeft = focusMins * 60;
+            document.body.style.setProperty('--bg-color', '#ba4949');
+            document.getElementById('btn-focus').style.background = 'rgba(0,0,0,0.2)';
+            document.getElementById('btn-break').style.background = 'none';
+        } else {
+            timeLeft = breakMins * 60;
+            document.body.style.setProperty('--bg-color', '#38858a');
+            document.getElementById('btn-break').style.background = 'rgba(0,0,0,0.2)';
+            document.getElementById('btn-focus').style.background = 'none';
+        }
+        updateDisplay();
+    }
+
+    function handleStart() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (isRunning) {
+            clearInterval(timerId);
+            document.getElementById('start-btn').textContent = "开始";
+            document.getElementById('bg-audio').pause();
+        } else {
+            startTimer();
+            document.getElementById('start-btn').textContent = "暂停";
+            if(document.getElementById('noise-select').value) document.getElementById('bg-audio').play().catch(()=>{});
+        }
+        isRunning = !isRunning;
+    }
+
+    function startTimer() {
+        timerId = setInterval(() => {
+            timeLeft--;
+            updateDisplay();
+            if (timeLeft <= 0) {
+                clearInterval(timerId);
+                playAlarmSound();
+                alert(currentMode === 'focus' ? "专注结束！休息一下吧" : "休息结束！准备开始专注吗？");
+                saveLog();
+                isRunning = false;
+                document.getElementById('start-btn').textContent = "开始";
+                document.getElementById('bg-audio').pause();
+            }
+        }, 1000);
+    }
+
+    function playAlarmSound() {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime); 
+        gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 1);
+        osc.start(); osc.stop(audioCtx.currentTime + 1);
+    }
+
+    function updateDisplay() {
+        const m = Math.floor(timeLeft / 60);
+        const s = timeLeft % 60;
+        document.getElementById('timer').textContent = `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+    }
+
+    function saveLog() {
+        const h = document.getElementById('history');
+        const now = new Date().toLocaleTimeString();
+        const type = currentMode === 'focus' ? "专注" : "休息";
+        const mins = currentMode === 'focus' ? document.getElementById('focus-input').value : document.getElementById('short-input').value;
+        h.innerHTML = `<div>[${now}] 完成${type} ${mins}分钟</div>` + h.innerHTML;
+    }
+
+    function updateNoise() {
+        const player = document.getElementById('bg-audio');
+        player.src = document.getElementById('noise-select').value;
+        if (isRunning && player.src) player.play();
+    }
+</script>
+</body>
+</html>
